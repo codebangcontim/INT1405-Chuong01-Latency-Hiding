@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lab 1: Architecting Latency Hiding in Distributed Systems</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="app-container">
+    <header class="app-header">
+      <div class="badge">Distributed Systems Practical Lab 1 (Lecture 01)</div>
+      <h1>Architecting Latency Hiding</h1>
+      <p class="subtitle">
+        Comparing <strong>Server-Side Round-Trip Validation</strong> vs. <strong>Client-Side Pre-Validation</strong> 
+        to mitigate Peter Deutsch's 8 Fallacies of Distributed Computing.
+      </p>
+    </header>
+
+    <div class="grid-layout">
+      <!-- Left Column: Form & Simulator Controls -->
+      <section class="card form-section">
+        <div class="card-header">
+          <h2>Registration Form</h2>
+          <span class="mode-badge" id="mode-badge">Mode B: Client Validation</span>
+        </div>
+
+        <!-- Strategy Selector -->
+        <div class="mode-selector">
+          <label class="radio-label">
+            <input type="radio" name="validation_mode" value="server" id="mode-server">
+            <span class="radio-custom"></span>
+            <div class="radio-text">
+              <strong>Mode A: Server-Side Only</strong>
+              <small>Raw network round-trip for all checks. High latency penalty.</small>
+            </div>
+          </label>
+
+          <label class="radio-label">
+            <input type="radio" name="validation_mode" value="client" id="mode-client" checked>
+            <span class="radio-custom"></span>
+            <div class="radio-text">
+              <strong>Mode B: Client-Side Pre-Validation</strong>
+              <small>Local instant checks (0ms) hide network latency on bad inputs.</small>
+            </div>
+          </label>
+        </div>
+
+        <!-- Network Latency Config -->
+        <div class="latency-control">
+          <div class="control-header">
+            <label for="latency-slider">Simulated Network One-Way Latency:</label>
+            <span class="latency-val" id="latency-val">350 ms</span>
+            <span class="rtt-val" id="rtt-val">(RTT ~700 ms)</span>
+          </div>
+          <input type="range" id="latency-slider" min="50" max="1500" step="50" value="350">
+          <div class="slider-marks">
+            <span>50ms (LAN)</span>
+            <span>350ms (Trans-Pacific WAN)</span>
+            <span>1500ms (Satellite)</span>
+          </div>
+        </div>
+
+        <!-- Registration Form -->
+        <form id="reg-form" novalidate>
+          <div class="form-group" id="group-username">
+            <label for="username">Username:</label>
+            <input type="text" id="username" placeholder="e.g., alex_chen" autocomplete="off">
+            <span class="field-error" id="err-username"></span>
+            <span class="hint">At least 4 alphanumeric characters or underscores</span>
+          </div>
+
+          <div class="form-group" id="group-email">
+            <label for="email">Email Address:</label>
+            <input type="email" id="email" placeholder="e.g., student@ptit.edu.vn" autocomplete="off">
+            <span class="field-error" id="err-email"></span>
+            <span class="hint">Standard RFC-compliant email address</span>
+          </div>
+
+          <div class="form-group" id="group-password">
+            <label for="password">Password:</label>
+            <input type="password" id="password" placeholder="••••••••" autocomplete="off">
+            <span class="field-error" id="err-password"></span>
+            <span class="hint">8+ chars with uppercase, number & symbol</span>
+          </div>
+
+          <div class="form-group" id="group-age">
+            <label for="age">Age:</label>
+            <input type="number" id="age" placeholder="21" min="1" max="150">
+            <span class="field-error" id="err-age"></span>
+            <span class="hint">Must be between 18 and 120</span>
+          </div>
+
+          <div class="button-row">
+            <button type="submit" class="btn btn-primary" id="btn-submit">
+              <span class="btn-spinner" id="spinner"></span>
+              <span class="btn-text" id="btn-text">Submit Registration</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-bad-data">
+              Fill Faulty Data
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-good-data">
+              Fill Valid Data
+            </button>
+          </div>
+        </form>
+
+        <div class="alert-box" id="result-box" style="display: none;"></div>
+      </section>
+
+      <!-- Right Column: Live Metrics, Comparison & Deutsch's Fallacies -->
+      <section class="metrics-section">
+        <!-- Live Benchmark Telemetry -->
+        <div class="card telemetry-card">
+          <h2>Round-Trip Telemetry</h2>
+          <div class="telemetry-grid">
+            <div class="stat-box">
+              <span class="stat-label">Last Operation Latency</span>
+              <span class="stat-value" id="stat-latency">-- ms</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Client Execution Time</span>
+              <span class="stat-value" id="stat-client-time">-- ms</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Network Round-Trips</span>
+              <span class="stat-value" id="stat-rtt-count">0</span>
+            </div>
+            <div class="stat-box highlight">
+              <span class="stat-label">Unnecessary WAN Round-Trips Blocked</span>
+              <span class="stat-value" id="stat-blocked">0</span>
+            </div>
+          </div>
+
+          <div class="timeline-container">
+            <h3>Request Lifecycle Timeline</h3>
+            <div class="timeline-bar" id="timeline-bar">
+              <div class="time-segment client-seg" id="seg-client" style="width: 0%;" title="Client processing"></div>
+              <div class="time-segment network-seg" id="seg-network" style="width: 0%;" title="Network RTT + Server"></div>
+            </div>
+            <div class="timeline-legend">
+              <span><span class="dot client-dot"></span> Local Execution</span>
+              <span><span class="dot network-dot"></span> WAN Round-Trip Overhead</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Comparative Log Console -->
+        <div class="card console-card">
+          <div class="console-header">
+            <h3>Event Execution Log</h3>
+            <button class="btn-clear" id="btn-clear-log">Clear</button>
+          </div>
+          <div class="console-body" id="console-log">
+            <div class="log-entry info">[SYSTEM] Simulator initialized. Select validation strategy and test submissions.</div>
+          </div>
+        </div>
+
+        <!-- Peter Deutsch's 8 Fallacies Card -->
+        <div class="card fallacies-card">
+          <h2>Peter Deutsch's 8 Fallacies of Distributed Computing</h2>
+          <p class="fallacy-intro">
+            L. Peter Deutsch (Sun Microsystems) cataloged the 8 false assumptions network software developers make.
+            Client-side pre-validation specifically mitigates <strong>Fallacy #5, #6, and #7</strong>.
+          </p>
+
+          <div class="fallacy-list">
+            <div class="fallacy-item">
+              <span class="f-num">1</span>
+              <span class="f-title">The network is reliable</span>
+            </div>
+            <div class="fallacy-item">
+              <span class="f-num">2</span>
+              <span class="f-title">Security is an afterthought</span>
+            </div>
+            <div class="fallacy-item">
+              <span class="f-num">3</span>
+              <span class="f-title">The topology doesn't change</span>
+            </div>
+            <div class="fallacy-item">
+              <span class="f-num">4</span>
+              <span class="f-title">There is one administrator</span>
+            </div>
+            <div class="fallacy-item active-mitigated">
+              <span class="f-num">5</span>
+              <div class="f-content">
+                <strong>Latency is zero</strong>
+                <p>Mitigated: Local validation gives immediate feedback (0.5ms) instead of waiting for a 700ms round-trip over WAN.</p>
+              </div>
+            </div>
+            <div class="fallacy-item active-mitigated">
+              <span class="f-num">6</span>
+              <div class="f-content">
+                <strong>Bandwidth is infinite</strong>
+                <p>Mitigated: Prevents transmitting invalid payloads across congested networks, preserving egress/ingress capacity.</p>
+              </div>
+            </div>
+            <div class="fallacy-item active-mitigated">
+              <span class="f-num">7</span>
+              <div class="f-content">
+                <strong>Transport cost is zero</strong>
+                <p>Mitigated: Eliminates socket creation, TLS handshakes, serialization, and cloud ingress/compute bills for invalid requests.</p>
+              </div>
+            </div>
+            <div class="fallacy-item">
+              <span class="f-num">8</span>
+              <span class="f-title">The network is homogeneous</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
+

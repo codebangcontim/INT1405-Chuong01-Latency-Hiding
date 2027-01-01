@@ -1,0 +1,16 @@
+{
+  "faulty_submission": {
+    "username": "ab",
+    "email": "invalid-email",
+    "password": "123",
+    "age": 15,
+    "simulated_delay_ms": 350
+  },
+  "valid_submission": {
+    "username": "huu_n23dccn024",
+    "email": "n23dccn024@student.ptithcm.edu.vn",
+    "password": "StrongPassword!2026",
+    "age": 21,
+    "simulated_delay_ms": 350
+  }
+}
